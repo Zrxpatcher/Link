@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PRIME Key Generator — Pro</title>
+
+  <!-- Firebase compat (already used in your original file) -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+  <style>
+    :root{
+      --bg:#f2f4f9; --card:#ffffff; --muted:#6b7280; --accent:#0b74de;
+      --success:#0f9d58; --danger:#e53935; --glass: rgba(255,255,255,0.6);
+    }
+    [data-theme="dark"]{
+      --bg:#0b1020; --card:#0f1724; --muted:#9aa4b2; --accent:#3b82f6;
+      --success:#22c55e; --danger:#fb7185; --glass: rgba(255,255,255,0.03);
+    }
+
+    *{box-sizing:border-box;font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+    body{margin:0;background:linear-gradient(180deg,var(--bg), #e9eef9);min-height:100vh;color:var(--muted);padding:28px;transition:background .25s,color .25s}
+    .wrap{max-width:920px;margin:0 auto}
+    .card{background:var(--card);border-radius:12px;padding:20px;box-shadow: 0 6px 22px rgba(11,15,30,0.08);margin-bottom:18px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+    header h1{margin:0;font-size:18px;color:var(--muted)}
+    .controls{display:flex;flex-wrap:wrap;gap:10px}
+    .control, select, input[type="number"], input[type="text"]{
+      padding:10px 12px;border-radius:8px;border:1px solid rgba(0,0,0,0.06);min-width:180px;background:transparent;color:inherit;
+    }
+    label.inline{margin-left:8px;vertical-align:middle}
+    .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    button{background:var(--accent);color:#fff;border:0;padding:10px 14px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(11,15,30,0.06)}
+    .small{font-size:13px;color:var(--muted)}
+    #result{margin-top:14px;font-weight:600;white-space:pre-wrap}
+    .muted{color:var(--muted);font-size:13px}
+    .toggle{display:flex;align-items:center;gap:8px}
+    .switch{width:44px;height:24px;background:#ddd;border-radius:999px;position:relative;cursor:pointer}
+    .switch .knob{position:absolute;top:2px;left:2px;width:20px;height:20px;background:#fff;border-radius:50%;transition:left .18s}
+    .switch.on{background:var(--accent)}
+    .switch.on .knob{left:22px}
+
+    /* History and list */
+    .history-list{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto;padding-right:6px}
+    .history-item{display:flex;align-items:center;justify-content:space-between;padding:8px;border-radius:8px;background:var(--glass);font-size:13px}
+    .meta{font-size:12px;color:var(--muted)}
+
+    /* spinner */
+    .spinner{width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,0.2);border-top-color:rgba(255,255,255,0.8);animation:spin 1s linear infinite;display:inline-block}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    /* responsive */
+    @media (max-width:720px){ .controls{flex-direction:column} .row{flex-direction:column} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>🔐 PRIME Key Generator — Pro</h1>
+        <div style="display:flex;gap:10px;align-items:center">
+          <div class="toggle small" title="Theme">
+            <div id="themeSwitch" class="switch" role="button" aria-label="toggle-theme">
+              <div class="knob"></div>
+            </div>
+            <div class="small" id="themeLabel">Light</div>
+          </div>
+        </div>
+      </header>
+
+      <div class="controls">
+        <select id="validity" class="control">
+          <option value="30Min">30 Minutes</option>
+          <option value="1Day">1 Day</option>
+          <option value="1Month" selected>1 Month</option>
+          <option value="custom">Custom Days</option>
+        </select>
+
+        <div id="customDaysContainer" style="display:none;">
+          <input type="number" id="customDays" class="control" placeholder="Enter custom days" min="1" />
+        </div>
+
+        <input type="text" id="suffix" class="control" placeholder="Special Suffix (e.g., ABC123)" />
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" id="allDevices" />
+          <label for="allDevices" class="inline">All Devices (Unlimited)</label>
+        </div>
+      </div>
+
+      <div class="row">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="generateBtn">Generate & Upload Key</button>
+          <button id="copyBtn" class="ghost">Copy Key</button>
+          <button id="downloadBtn" class="ghost">Download .txt</button>
+          <button id="viewKeysBtn" class="ghost">Toggle Remote Keys</button>
+        </div>
+
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+          <div class="small">Protect generation with PIN</div>
+          <button id="pinBtn" class="ghost">Set / Remove PIN</button>
+        </div>
+      </div>
+
+      <div id="result" class="muted"></div>
+      <div id="countdown" class="small" style="margin-top:6px"></div>
+    </div>
+
+    <!-- history & remote list -->
+    <div class="card" style="display:flex;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px">
+        <h3 style="margin:0 0 8px 0">History (local)</h3>
+        <div id="history" class="history-list"></div>
+        <div style="margin-top:10px">
+          <button id="clearHistoryBtn" class="ghost">Clear History</button>
+        </div>
+      </div>
+
+      <div style="width:360px;min-width:240px">
+        <h3 style="margin:0 0 8px 0">Remote Keys (from Firebase)</h3>
+        <div id="remoteContainer" style="display:none;">
+          <div id="remoteKeys" class="history-list"></div>
+          <div style="margin-top:8px"><small class="muted">Showing recent keys (click refresh to update)</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ------------------------------
+  Firebase configuration — edit if needed
+   Keep databaseURL correct for your project.
+--------------------------------*/
+const firebaseConfig = {
+  databaseURL: "https://maheshvipmods-default-rtdb.firebaseio.com"
+};
+
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const rootRef = firebase.database().ref('users');
+
+/* ---------- Utilities ---------- */
+function pad(n){return n<10? '0'+n : ''+n;}
+function formatTime(date){
+  return [date.getFullYear(), pad(date.getMonth()+1), pad(date.getDate()), pad(date.getHours()), pad(date.getMinutes())].join('');
+}
+function formatTimeReadable(date){
+  const m=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return [date.getDate(), m[date.getMonth()], date.getFullYear(), [pad(date.getHours()),pad(date.getMinutes()),pad(date.getSeconds())].join(':')].join(' ');
+}
+function showResult(text, ok=true){
+  const el = document.getElementById('result');
+  el.style.color = ok ? 'var(--success)' : 'var(--danger)';
+  el.textContent = text;
+}
+
+/* ---------- Theme ---------- */
+const themeSwitch = document.getElementById('themeSwitch');
+const themeLabel = document.getElementById('themeLabel');
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme', t);
+  themeSwitch.classList.toggle('on', t === 'dark');
+  themeLabel.textContent = t === 'dark' ? 'Dark' : 'Light';
+  localStorage.setItem('prime_theme', t);
+}
+themeSwitch.addEventListener('click', () => {
+  const current = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+});
+(function initTheme(){
+  const stored = localStorage.getItem('prime_theme');
+  if(stored){ applyTheme(stored); return; }
+  // auto: prefer dark if user prefers
+  const prefers = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(prefers ? 'dark' : 'light');
+})();
+
+/* ---------- Elements ---------- */
+const validity = document.getElementById('validity');
+const customDaysContainer = document.getElementById('customDaysContainer');
+const customDays = document.getElementById('customDays');
+const suffixEl = document.getElementById('suffix');
+const allDevicesEl = document.getElementById('allDevices');
+const generateBtn = document.getElementById('generateBtn');
+const copyBtn = document.getElementById('copyBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const viewKeysBtn = document.getElementById('viewKeysBtn');
+const historyEl = document.getElementById('history');
+const remoteContainer = document.getElementById('remoteContainer');
+const remoteKeysEl = document.getElementById('remoteKeys');
+const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+const pinBtn = document.getElementById('pinBtn');
+const countdownEl = document.getElementById('countdown');
+
+/* ---------- UI behavior ---------- */
+validity.addEventListener('change', () => {
+  customDaysContainer.style.display = validity.value === 'custom' ? 'block' : 'none';
+});
+
+/* ---------- PIN lock (local) ---------- */
+function getPin(){ return localStorage.getItem('prime_pin') || null; }
+function askPin(promptText){
+  const pin = getPin();
+  if(!pin) return true; // no pin set
+  const attempt = prompt(promptText || 'Enter PIN to continue:');
+  return attempt === pin;
+}
+pinBtn.addEventListener('click', () => {
+  const current = getPin();
+  if(current){
+    if(confirm('Remove existing PIN?')) { localStorage.removeItem('prime_pin'); alert('PIN removed'); }
+    return;
+  }
+  const p = prompt('Set a new PIN (numbers/letters):');
+  if(p && p.trim().length >= 3){ localStorage.setItem('prime_pin', p.trim()); alert('PIN set (stored locally)'); }
+  else if(p !== null) alert('PIN must be at least 3 characters');
+});
+
+/* ---------- Local History ---------- */
+const HISTORY_KEY = 'prime_history_v1';
+function loadHistory(){
+  const raw = localStorage.getItem(HISTORY_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+function saveHistory(arr){ localStorage.setItem(HISTORY_KEY, JSON.stringify(arr)); }
+function addToHistory(item){
+  const h = loadHistory();
+  h.unshift(item);
+  // unique by Ukey (avoid duplicates), limit 20
+  const uniq = [];
+  for(const it of h){
+    if(!uniq.find(x=>x.Ukey === it.Ukey)) uniq.push(it);
+    if(uniq.length>=20) break;
+  }
+  saveHistory(uniq);
+  renderHistory();
+}
+function clearHistory(){ localStorage.removeItem(HISTORY_KEY); renderHistory(); showResult('History cleared', true); }
+clearHistoryBtn.addEventListener('click', ()=> { if(confirm('Clear local history?')) clearHistory(); });
+
+function renderHistory(){
+  const h = loadHistory();
+  historyEl.innerHTML = '';
+  if(h.length===0){ historyEl.innerHTML = '<div class="muted">No local history yet.</div>'; return; }
+  h.forEach(item => {
+    const div = document.createElement('div'); div.className='history-item';
+    div.innerHTML = `<div style="max-width:70%"><div style="font-weight:600">${item.Ukey}</div><div class="meta">${item.Ustrt1} → ${item.Uexp1}</div></div>`;
+    const actions = document.createElement('div');
+    actions.style.display='flex'; actions.style.gap='8px'; actions.style.alignItems='center';
+    const copy = document.createElement('button'); copy.textContent='Use'; copy.className='ghost';
+    copy.addEventListener('click', ()=> {
+      // populate inputs from this history entry
+      suffixEl.value = item.rawSuffix || '';
+      allDevicesEl.checked = item.DeviceType === 'ALL';
+      // set validity select based on Uvalidfor if possible
+      // leave other fields as-is; user can re-generate if desired
+      showResult('Populated form from history (update or press Generate).', true);
+    });
+    const del = document.createElement('button'); del.textContent='Delete'; del.className='ghost';
+    del.addEventListener('click', ()=> {
+      if(confirm('Remove this history item?')){
+        const arr = loadHistory().filter(x => x.Ukey !== item.Ukey);
+        saveHistory(arr); renderHistory();
+      }
+    });
+    actions.appendChild(copy); actions.appendChild(del);
+    div.appendChild(actions);
+    historyEl.appendChild(div);
+  });
+}
+renderHistory();
+
+/* ---------- Remote keys listing ---------- */
+let remoteVisible = false;
+viewKeysBtn.addEventListener('click', ()=> {
+  remoteVisible = !remoteVisible;
+  remoteContainer.style.display = remoteVisible ? 'block' : 'none';
+  if(remoteVisible) fetchRemoteKeys();
+});
+
+function fetchRemoteKeys(){
+  remoteKeysEl.innerHTML = '<div class="muted">Loading <span class="spinner"></span></div>';
+  // fetch limited number of recent keys (we'll get all then sort by Ustrt1)
+  rootRef.limitToLast(200).once('value')
+    .then(snap => {
+      const items = [];
+      snap.forEach(child => {
+        const v = child.val(); items.push(v);
+      });
+      // sort by start time descending (we used Ustrt1 as readable; better to sort by Uexp)
+      items.sort((a,b)=> (b.Ustrt1||'').localeCompare(a.Ustrt1||''));
+      remoteKeysEl.innerHTML = '';
+      items.slice(0,80).forEach(it => {
+        const d = document.createElement('div'); d.className='history-item';
+        d.innerHTML = `<div style="max-width:68%"><div style="font-weight:600">${it.Ukey}</div><div class="meta">${it.Ustrt1} → ${it.Uexp1}</div></div>`;
+        const dl = document.createElement('div'); dl.style.display='flex'; dl.style.gap='8px';
+        const copy = document.createElement('button'); copy.textContent='Copy'; copy.className='ghost';
+        copy.addEventListener('click', ()=> navigator.clipboard.writeText(it.Ukey).then(()=> showResult('Key copied to clipboard', true)));
+        dl.appendChild(copy);
+        d.appendChild(dl);
+        remoteKeysEl.appendChild(d);
+      });
+      if(items.length===0) remoteKeysEl.innerHTML = '<div class="muted">No keys found in remote DB.</div>';
+    })
+    .catch(err=> { remoteKeysEl.innerHTML = `<div class="muted">Failed to fetch: ${err.message}</div>`; });
+}
+
+/* ---------- Generate key flow ---------- */
+let currentKeyInfo = null;
+let countdownTimer = null;
+
+function calcExpiry(now, days, type){
+  if(type === '30Min') return new Date(now.getTime() + 30*60*1000);
+  return new Date(now.getTime() + days*24*60*60*1000);
+}
+
+function startCountdown(expiry){
+  if(countdownTimer) clearInterval(countdownTimer);
+  function update(){
+    const now = new Date();
+    const diff = expiry - now;
+    if(diff <= 0){ countdownEl.textContent = 'Expired'; clearInterval(countdownTimer); return; }
+    const d = Math.floor(diff / (1000*60*60*24));
+    const h = Math.floor((diff % (1000*60*60*24)) / (1000*60*60));
+    const m = Math.floor((diff % (1000*60*60)) / (1000*60));
+    const s = Math.floor((diff % (1000*60)) / 1000);
+    countdownEl.textContent = `Expires in: ${d}d ${h}h ${m}m ${s}s`;
+  }
+  update(); countdownTimer = setInterval(update, 1000);
+}
+
+generateBtn.addEventListener('click', async ()=>{
+  // PIN protection
+  if(!askPin('Enter PIN to generate:')) { showResult('Wrong PIN.'); return; }
+
+  // disable UI while working
+  generateBtn.disabled = true; generateBtn.textContent = 'Generating...'; generateBtn.style.opacity = 0.8;
+
+  try {
+    const validityType = validity.value;
+    let days = 0, validFor = "";
+    if (validityType === 'custom') {
+      days = parseInt(customDays.value);
+      if (!days || days < 1) { throw new Error("Please enter valid days (minimum 1)."); }
+      validFor = days + "Days";
+    } else {
+      validFor = validityType;
+      days = validityType === '30Min' ? 0.0208333 : validityType === '1Day' ? 1 : 30;
+    }
+
+    const suffix = (suffixEl.value || '').trim();
+    if (!suffix) throw new Error("Please enter a suffix for the key!");
+
+    const now = new Date();
+    const expiry = calcExpiry(now, days, validityType);
+
+    // create key string (same structure)
+    const basePrefix = validityType === '30Min' ? 'ASN-30Min' : 'PROVHXM';
+    const deviceTag = allDevicesEl.checked ? "-ALLDEV" : "-DEV";
+    const validShort = validFor.replace(/\s+/g,'');
+    const key = `${basePrefix}-${validShort}${deviceTag}-${suffix}`;
+
+    // duplicate check: verify no existing key with same suffix (or same Ukey)
+    // We'll check for exact Ukey match in DB first, then do a suffix check by scanning a sample.
+    const existingExact = await rootRef.orderByChild('Ukey').equalTo(key).once('value');
+    if(existingExact.exists()){
+      throw new Error('A key with identical full string already exists in Firebase. Choose a different suffix.');
+    }
+
+    // optional: check by suffix presence (scan a portion of DB - limited to last 1000 entries)
+    const snapshot = await rootRef.limitToLast(1000).once('value'); // limited scan
+    let suffixFound = false;
+    snapshot.forEach(child => {
+      const v = child.val();
+      if(v && v.Ukey && v.Ukey.indexOf('-' + suffix) !== -1) suffixFound = true;
+    });
+    if(suffixFound) {
+      if(!confirm('Similar suffix found in recent keys. Continue anyway?')) throw new Error('Aborted by user due to duplicate suffix.');
+    }
+
+    // build payload
+    const UD = allDevicesEl.checked ? "0" : "1";
+    const UuidVal = allDevicesEl.checked ? "ALL" : "";
+    const Uuid2Val = allDevicesEl.checked ? "ALL" : "";
+
+    const keyData = {
+      IsReseller: "no",
+      UD: UD,
+      Ukey: key,
+      UkeyEnabled: "yes",
+      Ustrt1: formatTimeReadable(now),
+      Uexp: formatTime(expiry),
+      Uexp1: formatTimeReadable(expiry),
+      Uuid: UuidVal,
+      Uuid2: Uuid2Val,
+      Uvalidfor: validFor,
+      DeviceType: allDevicesEl.checked ? "ALL" : "SPECIFIC",
+      rawSuffix: suffix // useful for local history
+    };
+
+    // show spinner in result while uploading
+    showResult('Uploading to Firebase...'); document.getElementById('result').insertAdjacentHTML('beforeend',' <span class="spinner"></span>');
+
+    // upload
+    await rootRef.child(key).set(keyData);
+
+    showResult(`✅ Key Generated & Stored!\n\nKey: ${key}\nStart: ${keyData.Ustrt1}\nExpiry: ${keyData.Uexp1}\n\n${allDevicesEl.checked ? '🔓 This key is set for ALL devices (UD = 0).' : '🔒 This key is device-limited (UD = 1).'} `, true);
+
+    // set current key info + countdown
+    currentKeyInfo = { key, keyData, expiry };
+    startCountdown(expiry);
+
+    // add to local history
+    addToHistory(keyData);
+
+  } catch(err){
+    showResult('❌ ' + (err.message || err), false);
+  } finally {
+    generateBtn.disabled = false; generateBtn.textContent = 'Generate & Upload Key'; generateBtn.style.opacity = 1;
+  }
+});
+
+/* ---------- Copy / Download ---------- */
+copyBtn.addEventListener('click', ()=> {
+  if(!currentKeyInfo) { showResult('No generated key in session to copy.', false); return; }
+  navigator.clipboard.writeText(currentKeyInfo.key).then(()=> showResult('Key copied to clipboard', true), e=> showResult('Copy failed: '+e, false));
+});
+
+downloadBtn.addEventListener('click', ()=> {
+  if(!currentKeyInfo) { showResult('No generated key to download.', false); return; }
+  const text = `Key: ${currentKeyInfo.key}\nStart: ${currentKeyInfo.keyData.Ustrt1}\nExpiry: ${currentKeyInfo.keyData.Uexp1}\n\nMeta:\n${JSON.stringify(currentKeyInfo.keyData,null,2)}`;
+  const blob = new Blob([text], {type:'text/plain'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = currentKeyInfo.key + '.txt'; document.body.appendChild(a); a.click();
+  a.remove(); URL.revokeObjectURL(url);
+  showResult('Download started', true);
+});
+
+/* ---------- Keyboard shortcuts ---------- */
+document.addEventListener('keydown', (e)=> {
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase() === 'g'){ generateBtn.click(); }
+});
+
+/* ---------- Initialize remote list button refresh behavior ---------- */
+viewKeysBtn.addEventListener('dblclick', ()=> fetchRemoteKeys()); // double-click to force refresh
+
+/* ---------- Init fetch remote keys on load if visible ---------- */
+(function init(){
+  // try to fetch remote keys in background silently (but only if remote visible)
+  // nothing to do on load
+})();
+
+</script>
+</body>
+</html>
